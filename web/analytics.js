@@ -1094,11 +1094,17 @@
   const ANOMALY = { minRatio: 1.4, minExtra: 3000, minMonths: 3, lookback: 6, dupMin: 1000, dupDays: 3, dupWindow: 30 };
 
   // Vergleichsfenster: dieser Monat bis heute und die Vormonate jeweils bis zum selben Tag (ohne Fixkosten/Sparen)
+  // Vormonate mit 2 Tagen Spielraum: Abbuchungen rutschen am Wochenende vom 1. auf den 2./3. – ohne Spielraum
+  // sah eine monatliche Zahlung am 1. sonst „höher als sonst“ aus (Ø zählte nur die Monate, in denen sie am 1. kam).
+  const ANOMALY_SLACK_DAYS = 2;
   function anomalyWindow(ctx) {
     const m = ctx.currentMonth, day = ctx.todayDay;
-    const upToDay = (month) => (ctx.byMonth.get(month) || []).filter((t) =>
-      t.amount_cents < 0 && !ctx.isSavings(t) && t.category_id && ctx.classOf(t) !== "fixed"
-      && t.booking_date.slice(0, 7) === month && Number(t.booking_date.slice(8, 10)) <= day);
+    const upToDay = (month) => {
+      const last = month === m ? day : day + ANOMALY_SLACK_DAYS;
+      return (ctx.byMonth.get(month) || []).filter((t) =>
+        t.amount_cents < 0 && !ctx.isSavings(t) && t.category_id && ctx.classOf(t) !== "fixed"
+        && t.booking_date.slice(0, 7) === month && Number(t.booking_date.slice(8, 10)) <= last);
+    };
     const months = [];
     for (let i = 1; i <= ANOMALY.lookback; i++) {
       const pm = addMonths(m, -i);

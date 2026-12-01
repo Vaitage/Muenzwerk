@@ -606,3 +606,16 @@ test("Auffälligkeit aufgeschlüsselt: höher, neu, weggefallen, wie sonst – j
   // Reihenfolge: höher, neu, weggefallen, wie sonst
   assert.deepEqual([...new Set(b.rows.map((r) => r.kind))], ["higher", "new", "gone", "same"]);
 });
+
+test("Auffälligkeit: monatliche Zahlung, die mal am 1., mal am 3. kommt, ist am 1. nicht „höher als sonst“", () => {
+  const list = sample();
+  // 400 € jeden Monat, nicht als Fixkosten (z. B. von Hand abgeschaltet) – mal am 1., mal am 3. (Wochenende)
+  [["2026-05-01"], ["2026-06-03"], ["2026-07-01"], ["2026-08-03"], ["2026-09-01"], ["2026-10-01"]].forEach(([d]) => list.push(tx(d, -40000, "Swiss Life SE", 5)));
+  list.push(tx("2026-11-01", -40000, "Swiss Life SE", 5));
+  const ctx = A.createContext({ transactions: list, categories, overrides: { [A.norm("Swiss Life SE")]: false }, today: "2026-11-01" });
+  assert.equal(ctx.classOf(list[list.length - 1]), "large");
+  assert.equal(A.anomalies(ctx).filter((h) => h.kind === "category" && h.categoryId === 5).length, 0);
+  const row = A.anomalyBreakdown(ctx, 5).rows.find((r) => r.key === "swiss life se");
+  assert.equal(row.kind, "same");
+  assert.equal(row.months, 6);
+});
