@@ -340,15 +340,58 @@ function anomalyCards() {
   }).join("");
 }
 
-// Antippen einer Auffälligkeit: die betroffenen Buchungen zeigen
+// Antippen einer Auffälligkeit: bei einer Kategorie Vergleich je Empfänger (höher, neu, weggefallen, wie sonst),
+// bei einer doppelten Abbuchung die beiden Buchungen
 function openHint(id) {
   const h = A.anomalies(state.ctx).find((x) => x.id === id);
   if (!h) return;
   const x = anomalyText(h);
-  const list = h.kind === "category"
-    ? (state.ctx.byMonth.get(state.ctx.currentMonth) || []).filter((tx) => tx.category_id === h.categoryId && tx.amount_cents < 0)
-    : state.transactions.filter((tx) => h.ids.includes(tx.id));
-  openTxListSheet(x.title, x.text, sortTx(list), () => openHint(id));
+  if (h.kind === "category") return openAnomalySheet(h, x);
+  openTxListSheet(x.title, x.text, sortTx(state.transactions.filter((tx) => h.ids.includes(tx.id))), () => openHint(id));
+}
+
+function openAnomalySheet(h, x) {
+  const b = A.anomalyBreakdown(state.ctx, h.categoryId);
+  const day = state.ctx.todayDay;
+  const reopen = () => openHint(h.id);
+  const usualText = (r) => t("sonst Ø {amount}", { amount: fmt0(r.usual) })
+    + (r.months < r.of ? ` · ${t("in {n} von {m} Monaten", { n: r.months, m: r.of })}` : "");
+  const rowHtml = (r) => {
+    const right = r.kind === "gone" ? `<b class="muted">–</b>`
+      : `<b>${fmt(r.now)}</b>${r.kind === "higher" ? `<small class="neg">+${fmt0(r.diff)}</small>` : ""}`;
+    const sub = r.kind === "new" ? t("bisher nie bis zum {day}.", { day }) : usualText(r);
+    const tag = r.ids.length ? `button class="cmp-row" data-cmp="${esc(r.key)}"` : `div class="cmp-row"`;
+    return `<${tag}><div class="grow"><span class="ell">${esc(r.name || t("Unbekannt"))}</span><small>${esc(sub)}</small></div>
+      <div class="cmp-amt">${right}</div>${r.ids.length ? icon("chevronRight") : ""}</${tag.split(" ")[0]}>`;
+  };
+  const group = (kind, title) => {
+    const rows = b.rows.filter((r) => r.kind === kind);
+    return rows.length ? `<h4 class="cmp-head ${kind}">${title}</h4><div class="cmp-list">${rows.map(rowHtml).join("")}</div>` : "";
+  };
+  const same = b.rows.filter((r) => r.kind === "same");
+  const sheet = openSheet(`
+    <h3>${esc(x.title)}</h3>
+    <div class="meta">${esc(t("Vergleich bis zum {day}. mit den letzten {n} Monaten bis zum selben Tag", { day, n: b.months }))}</div>
+    <div class="cmp-total"><div><span>${t("Bis heute")}</span><b>${fmt0(h.current)}</b></div>
+      <div><span>${t("Sonst etwa")}</span><b>${fmt0(h.usual)}</b></div>
+      <div><span>${t("Mehr")}</span><b class="neg">+${fmt0(h.current - h.usual)}</b></div></div>
+    ${group("higher", t("Höher als sonst"))}
+    ${group("new", t("Neu dazugekommen"))}
+    ${group("gone", t("Diesmal (noch) nicht dabei"))}
+    ${same.length ? `<details class="cmp-same"><summary>${tn(same.length, "{n} Empfänger wie sonst", "{n} Empfänger wie sonst")}</summary><div class="cmp-list">${same.map(rowHtml).join("")}</div></details>` : ""}
+    ${b.fixedCount ? `<p class="hint">${t("Feste Zahlungen dieser Kategorie ({amount}) sind nicht mitgezählt – die sind eingeplant.", { amount: fmt0(b.fixedSum) })}</p>` : ""}
+    <button class="btn secondary block" data-cmp-all>${t("Alle Buchungen dieses Monats")}</button>`);
+  sheet.addEventListener("click", (e) => {
+    const all = e.target.closest("[data-cmp-all]");
+    if (all) {
+      const list = (state.ctx.byMonth.get(state.ctx.currentMonth) || []).filter((tx) => tx.category_id === h.categoryId && tx.amount_cents < 0);
+      return openTxListSheet(x.title, monthLabel(state.ctx.currentMonth), sortTx(list), reopen);
+    }
+    const c = e.target.closest("[data-cmp]");
+    if (!c) return;
+    const r = b.rows.find((y) => y.key === c.dataset.cmp);
+    openTxListSheet(r.name || t("Unbekannt"), x.title, sortTx(state.transactions.filter((tx) => r.ids.includes(tx.id))), reopen);
+  });
 }
 
 // Übersicht: nur die drei größten Kategorien als Kacheln; alle stehen in der Statistik

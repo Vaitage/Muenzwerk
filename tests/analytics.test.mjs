@@ -580,3 +580,29 @@ test("Sparziel-Bewertung: im Plan, im Blick, gefährdet (nach Geld jetzt und Sch
   const fresh = A.createContext({ transactions: [], categories, today: "2026-10-14" });
   assert.notEqual(A.goalsReport(fresh, [{ ...base, target_cents: 5000000, target_month: "2026-12" }]).goals[0].status, "late");
 });
+
+test("Auffälligkeit aufgeschlüsselt: höher, neu, weggefallen, wie sonst – je Empfänger", () => {
+  const list = sample();
+  // Oktober bis zum 14.: REWE wie sonst (05., 12.), Kaufland neu
+  list.push(tx("2026-10-08", -4000, "Kaufland", 2), tx("2026-10-09", -3500, "Kaufland", 2));
+  // Vormonate: Bäcker jeden Monat am 03. (10 €) – im Oktober nicht; Edeka im Oktober doppelt so viel
+  // (Beträge schwanken, sonst wären es erkannte Fixkosten)
+  [["2026-07", 900, 2000], ["2026-08", 1300, 1500], ["2026-09", 1100, 2500]].forEach(([m, b, e]) =>
+    list.push(tx(`${m}-03`, -b, "Bäcker Müller", 2), tx(`${m}-07`, -e, "Edeka", 2)));
+  list.push(tx("2026-10-07", -6000, "Edeka", 2));
+  const ctx = A.createContext({ transactions: list, categories, today: "2026-10-14" });
+  const b = A.anomalyBreakdown(ctx, 2);
+  const by = Object.fromEntries(b.rows.map((r) => [r.key, r]));
+  assert.equal(by["kaufland"].kind, "new");
+  assert.equal(by["kaufland"].now, 7500);
+  assert.equal(by["kaufland"].ids.length, 2);
+  assert.equal(by["bäcker müller"].kind, "gone");
+  assert.equal(by["rewe"].kind, "same");
+  assert.equal(by["rewe"].now, 6000);
+  const months = b.months;
+  assert.equal(by["edeka"].kind, "higher");
+  assert.equal(by["edeka"].usual, Math.round((3 * 2000) / months));
+  assert.equal(by["edeka"].months, 3);
+  // Reihenfolge: höher, neu, weggefallen, wie sonst
+  assert.deepEqual([...new Set(b.rows.map((r) => r.kind))], ["higher", "new", "gone", "same"]);
+});

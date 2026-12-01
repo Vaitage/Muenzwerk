@@ -1121,3 +1121,22 @@ div.flow-chip { cursor: default; }
 .import-overlap { list-style: none; margin: 6px 0 0; padding: 0; }
 .import-overlap li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .import-overlap li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Auffälligkeit: Vergleich je Empfänger */
+.cmp-total { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 4px; }
+.cmp-total > div { background: var(--surface-2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.cmp-total span { font-size: 12px; color: var(--muted); }
+.cmp-total b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.cmp-head { margin: 18px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cmp-head.higher { color: var(--danger); }
+.cmp-list { display: flex; flex-direction: column; }
+.cmp-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 0; text-align: left;
+  border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; }
+.cmp-row:last-child { border-bottom: 0; }
+.cmp-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cmp-row .grow small { font-size: 12px; color: var(--muted); }
+.cmp-amt { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmp-amt small { font-size: 12px; font-weight: 600; }
+.cmp-amt .muted { color: var(--muted); }
+.cmp-row > .ic { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.cmp-same summary { min-height: 44px; display: flex; align-items: center; }

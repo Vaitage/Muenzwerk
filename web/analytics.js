@@ -1093,20 +1093,27 @@
   // Jede Meldung hat eine feste Kennung (id), damit sie sich wegklicken lässt.
   const ANOMALY = { minRatio: 1.4, minExtra: 3000, minMonths: 3, lookback: 6, dupMin: 1000, dupDays: 3, dupWindow: 30 };
 
-  function anomalies(ctx) {
-    const out = [];
+  // Vergleichsfenster: dieser Monat bis heute und die Vormonate jeweils bis zum selben Tag (ohne Fixkosten/Sparen)
+  function anomalyWindow(ctx) {
     const m = ctx.currentMonth, day = ctx.todayDay;
     const upToDay = (month) => (ctx.byMonth.get(month) || []).filter((t) =>
       t.amount_cents < 0 && !ctx.isSavings(t) && t.category_id && ctx.classOf(t) !== "fixed"
       && t.booking_date.slice(0, 7) === month && Number(t.booking_date.slice(8, 10)) <= day);
-    const sumBy = (list) => { const s = new Map(); for (const t of list) s.set(t.category_id, (s.get(t.category_id) || 0) - t.amount_cents); return s; };
-    const now = sumBy(upToDay(m));
-    const past = [];
+    const months = [];
     for (let i = 1; i <= ANOMALY.lookback; i++) {
       const pm = addMonths(m, -i);
       if (pm < ctx.firstMonth) break;
-      past.push(sumBy(upToDay(pm)));
+      months.push(pm);
     }
+    return { month: m, day, upToDay, months };
+  }
+
+  function anomalies(ctx) {
+    const out = [];
+    const { month: m, upToDay, months } = anomalyWindow(ctx);
+    const sumBy = (list) => { const s = new Map(); for (const t of list) s.set(t.category_id, (s.get(t.category_id) || 0) - t.amount_cents); return s; };
+    const now = sumBy(upToDay(m));
+    const past = months.map((pm) => sumBy(upToDay(pm)));
     if (past.length >= ANOMALY.minMonths) {
       for (const [cat, cur] of now) {
         const avg = past.reduce((a, s) => a + (s.get(cat) || 0), 0) / past.length;
@@ -1138,6 +1145,37 @@
     return out;
   }
 
+  // Aufschlüsselung einer Kategorie-Auffälligkeit nach Empfänger: gleiches Fenster wie anomalies().
+  // kind: "higher" (deutlich mehr als sonst), "new" (in den Vergleichsmonaten bis zu diesem Tag nie),
+  // "gone" (sonst bis zu diesem Tag dabei, diesmal nicht), "same" (etwa wie sonst).
+  // usual = Schnitt über alle Vergleichsmonate (auch die ohne Zahlung), months = in wie vielen davon er vorkam.
+  function anomalyBreakdown(ctx, categoryId) {
+    const { month: m, upToDay, months } = anomalyWindow(ctx);
+    const inCat = (list) => list.filter((t) => t.category_id === categoryId);
+    const keyOf = (t) => counterpartyKey(t.counterparty) || counterpartyKey(t.purpose).split(" ").slice(0, 3).join(" ") || "?";
+    const rows = new Map();
+    const row = (t) => {
+      const k = keyOf(t);
+      if (!rows.has(k)) rows.set(k, { key: k, name: t.counterparty || t.purpose || "", now: 0, ids: [], past: 0, seen: new Set() });
+      return rows.get(k);
+    };
+    for (const t of inCat(upToDay(m))) { const r = row(t); r.now -= t.amount_cents; r.ids.push(t.id); }
+    for (const pm of months) for (const t of inCat(upToDay(pm))) { const r = row(t); r.past -= t.amount_cents; r.seen.add(pm); }
+    const n = months.length || 1;
+    const out = [...rows.values()].map((r) => {
+      const usual = Math.round(r.past / n);
+      const kind = !r.seen.size ? "new" : !r.now ? "gone"
+        : r.now - usual >= 500 && r.now > usual * 1.1 ? "higher" : "same";
+      return { key: r.key, name: r.name, now: r.now, usual, months: r.seen.size, of: months.length, ids: r.ids, kind, diff: r.now - usual };
+    });
+    const order = { higher: 0, new: 1, gone: 2, same: 3 };
+    out.sort((a, b) => order[a.kind] - order[b.kind] || Math.abs(b.diff) - Math.abs(a.diff));
+    // Fixkosten derselben Kategorie zählen bei der Auffälligkeit nicht mit – zur Info mitliefern
+    const fixed = (ctx.byMonth.get(m) || []).filter((t) => t.category_id === categoryId && t.amount_cents < 0
+      && ctx.classOf(t) === "fixed" && t.booking_date.slice(0, 7) === m);
+    return { rows: out, months: months.length, fixedCount: fixed.length, fixedSum: fixed.reduce((a, t) => a - t.amount_cents, 0), fixedIds: fixed.map((t) => t.id) };
+  }
+
   // ------------------------------------------------------------ Monatsrückblick
   // Rückblick auf den Vormonat (für die ersten Tage eines neuen Monats)
   function monthReview(ctx, month = addMonths(ctx.currentMonth, -1)) {
@@ -1158,7 +1196,7 @@
   return {
     RECURRING, norm, addMonths, daysIn, isoOf, ibanKey, spendDays, heatMonth, heatYear, goalsReport,
     createContext, classify, recurringKey, totalsFor, monthTotals, monthReport, previewDaily, fillPreview, stats, cumulative, recurringList,
-    savingsOverview, counterpartyKey, suggestCategory, anomalies, monthReview,
+    savingsOverview, counterpartyKey, suggestCategory, anomalies, anomalyBreakdown, monthReview,
     linkedTransfers, accountValueAt, loanInfo, wealth, searchTransactions,
   };
 });
