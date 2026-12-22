@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.14"
+          python-version: "3.15"
           cache: pip
       - uses: actions/setup-node@v7
         with:
@@ -32,6 +32,11 @@ jobs:
         run: python tools/build_demo.py
       - name: Docker image (pinned base image and packages)
         run: docker build -q -t muenzwerk-test .
+      - name: Docker container starts and answers (like the start check on the Pi)
+        run: |
+          docker run -d --name mw -p 8000:8000 -e BANK_PROVIDER=demo -e HAUSHALTSBUCH_AUTH=0 muenzwerk-test
+          for i in $(seq 1 30); do curl -fs -o /dev/null http://127.0.0.1:8000/ && { echo "Container läuft"; docker exec mw python --version; exit 0; }; sleep 2; done
+          docker logs mw; exit 1
       - name: UI check (contrast, text size, touch targets)
         run: |
           pip install playwright
